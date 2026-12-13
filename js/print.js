@@ -48,13 +48,25 @@ function page({ title, subtitle = '', profile, body, landscape = false, fill = f
   </article>`;
 }
 
-export function noteDoc(n, profile) {
-  const phases = n.phases.map((ph) => `
-    <tr>
+/** صفوف المرحلة: الانطلاق والاستثمار صف واحد، وبناء التعلمات صف لكل جزء غير فارغ. */
+function phaseRows(ph) {
+  const parts = Array.isArray(ph.parts) ? ph.parts.filter((p) => p.title || p.situations || p.indicators) : null;
+  if (!parts || !parts.length) {
+    return [`<tr>
       <td class="ph">${esc(ph.name)}</td>
       <td>${multiline(ph.situations)}</td>
       <td>${multiline(ph.indicators)}</td>
-    </tr>`).join('');
+    </tr>`];
+  }
+  return parts.map((p, k) => `<tr>
+      ${k === 0 ? `<td class="ph" rowspan="${parts.length}">${esc(ph.name)}</td>` : ''}
+      <td>${p.title ? `<strong class="part-title">${esc(p.title)}</strong>${p.situations ? '<br>' : ''}` : ''}${multiline(p.situations)}</td>
+      <td>${multiline(p.indicators)}</td>
+    </tr>`);
+}
+
+export function noteDoc(n, profile) {
+  const phases = n.phases.flatMap(phaseRows).join('');
   const body = `
     <div class="note-sheet">
       <div class="note-head">
@@ -71,6 +83,7 @@ export function noteDoc(n, profile) {
         </div>
       </div>
       <p class="note-objective"><span>الهدف التعلمي:</span> ${multiline(n.objective)}</p>
+      ${n.competency ? `<p class="note-objective"><span>الكفاءة المستهدفة:</span> ${multiline(n.competency)}</p>` : ''}
       <div class="phases-wrap">
         <table class="phases">
           <thead><tr><th>المراحل</th><th>الوضعيات التعلمية</th><th>مؤشرات التقويم</th></tr></thead>
