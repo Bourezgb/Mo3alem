@@ -402,3 +402,15 @@ details > summary h2 { display: inline; margin: 0; }
 /* ملف المذكرات: كل مذكرة في صفحة مستقلة */
 .doc.fill + .doc.fill { break-before: page; page-break-before: always; }
 @media print { .doc.fill { zoom: 1 !important; } }
+
+/* صور المراحل */
+.photo-row { margin-top: 8px; }
+.photo-row .btn { display: inline-block; cursor: pointer; }
+.img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 8px; }
+.img-grid:empty { display: none; }
+.img-grid .thumb { position: relative; }
+.img-grid img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 10px; display: block; background: var(--surface); }
+.img-grid .thumb-del {
+  position: absolute; top: 4px; inset-inline-start: 4px; width: 26px; height: 26px; border-radius: 50%;
+  border: 0; background: rgba(0, 0, 0, .65); color: #fff; font-size: 13px; line-height: 26px; padding: 0; cursor: pointer;
+}
