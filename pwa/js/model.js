@@ -23,6 +23,20 @@ export const WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'ا
 export const DURATIONS = [30, 60, 90];
 export const LEVEL = 'الثانية ابتدائي';
 export const PHASE_NAMES = ['الانطلاق', 'بناء التعلمات', 'الاستثمار'];
+/** عدد أجزاء بناء التعلمات في المذكرة الواحدة (فهم المنطوق، الكتابة، الحصة الأولى...). */
+export const BUILD_PARTS = 6;
+export const PART_SUGGESTIONS = [
+  'فهم المنطوق', 'التعبير الشفوي', 'الكتابة والإملاء', 'القراءة والوعي الصوتي', 'الرياضيات',
+  'الحصة الأولى: الفهم والكتابة', 'الحصة الثانية: الحفظ', 'الحصة الثالثة: الأنشطة',
+];
+/** مراحل المذكرة: الانطلاق والاستثمار فقرة واحدة، وبناء التعلمات أجزاء مستقلة. */
+export function emptyPhases() {
+  return [
+    { name: PHASE_NAMES[0], situations: '', indicators: '' },
+    { name: PHASE_NAMES[1], parts: Array.from({ length: BUILD_PARTS }, () => ({ title: '', situations: '', indicators: '' })) },
+    { name: PHASE_NAMES[2], situations: '', indicators: '' },
+  ];
+}
 export const WEEK_STATUSES = ['study', 'integration', 'assessment', 'paused'];
 export const WEEK_STATUS_LABELS = {
   study: 'دراسي',

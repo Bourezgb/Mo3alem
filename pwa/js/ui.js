@@ -8,6 +8,8 @@ import { buildPlan, inWeek } from './scheduler.js';
 import { saveData, exportBackup, readBackupFile, requestPersistence } from './store.js';
 import { checkIndicators, getKey, setKey, deleteKey } from './gemini.js';
 import { esc, noteDoc, noteFileDoc, worksheetDoc, timetableDoc } from './print.js';
+import { putImage, getImage, deleteImage, compressImage } from './media.js';
+import { BUILD_PARTS, PART_SUGGESTIONS, emptyPhases } from './model.js';
 import { getTheme, setTheme } from './theme.js';
 import { putPdf, getPdf, deletePdf } from './appendix.js';
 import { UNITS, unitOfWeek } from './model.js';
@@ -742,11 +744,19 @@ function readNoteForm(base) {
     level: LEVEL,
     resources: v('resources'),
     duration: v('duration'),
-    phases: PHASE_NAMES.map((name, i) => ({
-      name,
-      situations: v(`situations-${i}`),
-      indicators: v(`indicators-${i}`),
-    })),
+    phases: [
+      { name: PHASE_NAMES[0], situations: v('situations-0'), indicators: v('indicators-0') },
+      {
+        name: PHASE_NAMES[1],
+        parts: Array.from({ length: BUILD_PARTS }, (_, k) => ({
+          title: v(`part-title-${k}`),
+          situations: v(`part-situations-${k}`),
+          indicators: v(`part-indicators-${k}`),
+        })),
+      },
+      { name: PHASE_NAMES[2], situations: v('situations-2'), indicators: v('indicators-2') },
+    ],
+    images: [...(base.images ?? [])],
   };
 }
 
@@ -788,20 +798,87 @@ function clearBatch() {
   }
 }
 
+/** خانات بناء التعلمات: الأجزاء المحفوظة، مع خانات فارغة حتى الحد الأقصى. */
+function partSlots(ph) {
+  // المذكرات القديمة لها فقرة واحدة لبناء التعلمات، فتصبح الجزء الأول
+  const parts = Array.isArray(ph?.parts)
+    ? ph.parts
+    : [{ title: '', situations: ph?.situations ?? '', indicators: ph?.indicators ?? '' }];
+  return Array.from({ length: Math.max(BUILD_PARTS, parts.length) }, (_, k) => (
+    parts[k] ?? { title: '', situations: '', indicators: '' }
+  ));
+}
+
+function imagesCard() {
+  return `
+      <section class="card blue">
+        <h2>🖼️ صور الحصة</h2>
+        <p class="muted">صور النص أو الدرس ترفعينها هنا لتبقى معكِ، ثم ترسلينها لي في المحادثة لأكتب لكِ المراحل. الصور لا تُطبع مع المذكرة.</p>
+        <input type="file" id="n-img-input" accept="image/*" multiple>
+        <div class="img-grid" id="n-img-grid"></div>
+      </section>`;
+}
+
+function phasesEditor(n) {
+  const [start, build, end] = n.phases;
+  const parts = partSlots(build);
+  return `
+      <section class="card mint">
+        <h2>⭐ مراحل الدرس</h2>
+        <p class="muted">التطبيق لا يكتب المراحل. تكتبينها أنتِ، أو أطلبيها مني بعد رفع الصور.</p>
+        <datalist id="part-suggestions">${PART_SUGGESTIONS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+        <div class="phase">
+          <h3>الانطلاق</h3>
+          <label class="field">الوضعية الانطلاقية
+            <textarea name="situations-0" rows="3" placeholder="سؤال يثير انتباه التلميذ ويتعلق بموضوع الدرس">${esc(start?.situations ?? '')}</textarea>
+          </label>
+          <label class="field">مؤشرات التقويم
+            <textarea name="indicators-0" rows="2" placeholder="أفعال مختصرة وقابلة للقياس: يتذكر، يجيب">${esc(start?.indicators ?? '')}</textarea>
+          </label>
+        </div>
+        <div class="phase">
+          <h3>بناء التعلمات</h3>
+          <p class="muted">لكل جزء أو حصة عنوان (فهم المنطوق، الكتابة والإملاء، الحصة الأولى...). الجزء الفارغ لا يُطبع.</p>
+          ${parts.map((p, k) => `
+            <div class="part-box">
+              <label class="field">عنوان الجزء
+                <input name="part-title-${k}" list="part-suggestions" value="${esc(p.title)}" placeholder="مثال: فهم المنطوق" autocomplete="off">
+              </label>
+              <label class="field">الوضعيات التعلمية
+                <textarea name="part-situations-${k}" rows="3">${esc(p.situations)}</textarea>
+              </label>
+              <label class="field">مؤشرات التقويم
+                <textarea name="part-indicators-${k}" rows="2" placeholder="يستمع، يجيب، يكتب">${esc(p.indicators)}</textarea>
+              </label>
+            </div>`).join('')}
+        </div>
+        <div class="phase">
+          <h3>الاستثمار</h3>
+          <label class="field">أنشطة التقييم (دفتر الأنشطة أو كراس القسم)
+            <textarea name="situations-2" rows="3">${esc(end?.situations ?? '')}</textarea>
+          </label>
+          <label class="field">مؤشرات التقويم
+            <textarea name="indicators-2" rows="2" placeholder="يكتب، يحدد، يرتب">${esc(end?.indicators ?? '')}</textarea>
+          </label>
+        </div>
+      </section>`;
+}
+
 function viewNoteEdit(id, carry = null) {
   const existing = id === 'new' ? null : data.notes.find((n) => n.id === id);
   if (id !== 'new' && !existing) return go('#/notes');
   const target = id === 'new' ? addToFile : null;
   addToFile = null;
   const batch = id === 'new' && !target ? loadBatch() : [];
-  const n = existing ?? {
+  const base = existing ?? {
     id: newId(),
     createdAt: new Date().toISOString(),
     domain: carry?.domain ?? '', unit: carry?.unit ?? '', activity: '', topic: '', session: '',
     objective: '', competency: '',
     noteNumber: target?.noteNumber || carry?.noteNumber || '', resources: '', duration: carry?.duration ?? '',
-    phases: PHASE_NAMES.map((name) => ({ name, situations: '', indicators: '' })),
+    phases: emptyPhases(),
   };
+  const n = { ...base, images: [...(base.images ?? [])] };
   const field = (label, name, value, rows = 0) => `
     <label class="field">${label}
       ${rows
@@ -843,20 +920,8 @@ function viewNoteEdit(id, carry = null) {
         ${field('المدة الزمنية', 'duration', n.duration)}
       </section>
 
-      <section class="card mint">
-        <h2>⭐ مراحل الدرس</h2>
-        <p class="muted">التطبيق لا يكتب المراحل. تكتبينها أنتِ، والتطبيق ينظّم ويفحص ويُخرج PDF.</p>
-        ${n.phases.map((p, i) => `
-          <div class="phase">
-            <h3>${esc(p.name)}</h3>
-            <label class="field">الوضعيات التعلمية
-              <textarea name="situations-${i}" rows="4">${esc(p.situations)}</textarea>
-            </label>
-            <label class="field">مؤشرات التقويم
-              <textarea name="indicators-${i}" rows="3">${esc(p.indicators)}</textarea>
-            </label>
-          </div>`).join('')}
-      </section>
+      ${imagesCard()}
+      ${phasesEditor(n)}
 
       <div class="actions">
         ${existing ? '' : target ? '' : '<button class="btn block" id="n-next">التالي: مذكرة أخرى في نفس الملف ➜</button>'}
@@ -888,6 +953,38 @@ function viewNoteEdit(id, carry = null) {
       viewNoteEdit('new', { noteNumber: note.noteNumber });
     };
   }
+
+  const grid = document.getElementById('n-img-grid');
+  const drawThumb = (imgId) => {
+    const box = document.createElement('div');
+    box.className = 'thumb';
+    box.innerHTML = '<img alt="صورة من الحصة"><button type="button" class="thumb-del" aria-label="حذف الصورة">✕</button>';
+    grid.appendChild(box);
+    getImage(imgId).then((blob) => {
+      if (blob) box.querySelector('img').src = URL.createObjectURL(blob);
+    }).catch(() => {});
+    box.querySelector('.thumb-del').onclick = () => {
+      n.images = n.images.filter((x) => x !== imgId);
+      box.remove();
+      deleteImage(imgId).catch(() => {});
+    };
+  };
+  n.images.forEach(drawThumb);
+  document.getElementById('n-img-input').onchange = async (e) => {
+    for (const file of [...e.target.files]) {
+      const blob = await compressImage(file);
+      const imgId = newId();
+      try {
+        await putImage(imgId, blob);
+      } catch {
+        toast('تعذّر حفظ الصورة على الهاتف');
+        continue;
+      }
+      n.images.push(imgId);
+      drawThumb(imgId);
+    }
+    e.target.value = '';
+  };
 
   const addFileBtn = document.getElementById('n-add-file');
   if (addFileBtn) addFileBtn.onclick = () => startAddToFile(existing.fileId, existing.noteNumber);
@@ -934,6 +1031,7 @@ function viewNoteEdit(id, carry = null) {
   if (del) {
     del.onclick = () => {
       if (!confirm('حذف هذه المذكرة نهائياً؟')) return;
+      (n.images ?? []).forEach((imgId) => deleteImage(imgId).catch(() => {}));
       data.notes = data.notes.filter((x) => x.id !== n.id);
       if (save()) go('#/notes');
     };
