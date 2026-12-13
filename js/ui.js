@@ -11,6 +11,7 @@ import { esc, noteDoc, noteFileDoc, worksheetDoc, timetableDoc } from './print.j
 import { getTheme, setTheme } from './theme.js';
 import { putPdf, getPdf, deletePdf } from './appendix.js';
 import { UNITS, unitOfWeek } from './model.js';
+import { putImage, getImage, deleteImage, compressImage } from './media.js';
 
 const app = document.getElementById('app');
 const modal = document.getElementById('modal');
@@ -747,6 +748,7 @@ function readNoteForm(base) {
       situations: v(`situations-${i}`),
       indicators: v(`indicators-${i}`),
     })),
+    photos: base.photos ?? [[], [], []],
   };
 }
 
@@ -794,7 +796,7 @@ function viewNoteEdit(id, carry = null) {
   const target = id === 'new' ? addToFile : null;
   addToFile = null;
   const batch = id === 'new' && !target ? loadBatch() : [];
-  const n = existing ?? {
+  const base = existing ?? {
     id: newId(),
     createdAt: new Date().toISOString(),
     domain: carry?.domain ?? '', unit: carry?.unit ?? '', activity: '', topic: '', session: '',
@@ -802,6 +804,8 @@ function viewNoteEdit(id, carry = null) {
     noteNumber: target?.noteNumber || carry?.noteNumber || '', resources: '', duration: carry?.duration ?? '',
     phases: PHASE_NAMES.map((name) => ({ name, situations: '', indicators: '' })),
   };
+  // صور كل مرحلة: [انطلاق، بناء، استثمار]
+  const n = { ...base, photos: PHASE_NAMES.map((_, i) => [...(base.photos?.[i] ?? [])]) };
   const field = (label, name, value, rows = 0) => `
     <label class="field">${label}
       ${rows
@@ -855,6 +859,12 @@ function viewNoteEdit(id, carry = null) {
             <label class="field">مؤشرات التقويم
               <textarea name="indicators-${i}" rows="3">${esc(p.indicators)}</textarea>
             </label>
+            <div class="photo-row">
+              <label class="btn small">📷 تحميل صور لهذه المرحلة
+                <input type="file" accept="image/*" multiple hidden id="ph-img-input-${i}">
+              </label>
+              <div class="img-grid" id="ph-img-grid-${i}"></div>
+            </div>
           </div>`).join('')}
       </section>
 
@@ -888,6 +898,40 @@ function viewNoteEdit(id, carry = null) {
       viewNoteEdit('new', { noteNumber: note.noteNumber });
     };
   }
+
+  PHASE_NAMES.forEach((_, i) => {
+    const grid = document.getElementById(`ph-img-grid-${i}`);
+    const drawThumb = (imgId) => {
+      const box = document.createElement('div');
+      box.className = 'thumb';
+      box.innerHTML = '<img alt="صورة من المرحلة"><button type="button" class="thumb-del" aria-label="حذف الصورة">✕</button>';
+      grid.appendChild(box);
+      getImage(imgId).then((blob) => {
+        if (blob) box.querySelector('img').src = URL.createObjectURL(blob);
+      }).catch(() => {});
+      box.querySelector('.thumb-del').onclick = () => {
+        n.photos[i] = n.photos[i].filter((x) => x !== imgId);
+        box.remove();
+        deleteImage(imgId).catch(() => {});
+      };
+    };
+    n.photos[i].forEach(drawThumb);
+    document.getElementById(`ph-img-input-${i}`).onchange = async (e) => {
+      for (const file of [...e.target.files]) {
+        const blob = await compressImage(file);
+        const imgId = newId();
+        try {
+          await putImage(imgId, blob);
+        } catch {
+          toast('تعذّر حفظ الصورة على الهاتف');
+          continue;
+        }
+        n.photos[i].push(imgId);
+        drawThumb(imgId);
+      }
+      e.target.value = '';
+    };
+  });
 
   const addFileBtn = document.getElementById('n-add-file');
   if (addFileBtn) addFileBtn.onclick = () => startAddToFile(existing.fileId, existing.noteNumber);
@@ -934,6 +978,7 @@ function viewNoteEdit(id, carry = null) {
   if (del) {
     del.onclick = () => {
       if (!confirm('حذف هذه المذكرة نهائياً؟')) return;
+      (n.photos ?? []).flat().forEach((imgId) => deleteImage(imgId).catch(() => {}));
       data.notes = data.notes.filter((x) => x.id !== n.id);
       if (save()) go('#/notes');
     };
